@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1.0, user-scalable=no" />
+<title>曜日カード（日付リンク／週・月切替｜一画面フィット）</title>
+
+<link href="https://fonts.googleapis.com/css2?family=BIZ+UDPGothic:wght@400;700&display=swap" rel="stylesheet">
+
+<style>
+  :root{
+    --bg:#f7fafc; --ink:#0f172a; --muted:#64748b;
+    --card:#ffffff; --accent:#2563eb; --accent-2:#10b981; --accent-3:#f59e0b;
+    --ring:#dbeafe; --radius:22px; --shadow:0 8px 28px rgba(0,0,0,.08);
+    --gap:12px;
+
+    /* 週モードのカード幅レンジ（画面に合わせて自動伸縮）*/
+    --card-min: 110px;
+    --card-fluid: 10vw;
+    --card-max: 150px;
+    --card-ratio: 5 / 7;   /* 縦長で上部に余白を確保 */
+
+    /* 日・土の色 */
+    --sun:#ef4444;  /* 赤 */
+    --sat:#1d4ed8;  /* 青 */
+  }
+  *{ box-sizing:border-box }
+  html,body{ height:100% }
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:"BIZ UDPGothic",system-ui,-apple-system,"Segoe UI",sans-serif;
+  }
+
+  /* レイアウト：ヘッダー上／コンテンツ中央／ヒント下（スクロールなし） */
+  .app{
+    max-width: min(1300px, 96vw);
+    margin: 0 auto;
+    min-height: 100dvh;
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+    padding: env(safe-area-inset-top)
+             clamp(8px, 2vw, 20px)
+             env(safe-area-inset-bottom);
+    gap: 6px;
+  }
+
+  header{
+    display:flex; align-items:center; justify-content:space-between;
+    gap:10px; flex-wrap:wrap;
+  }
+  h1{ font-size:clamp(18px,2.2vw,28px); margin:0; line-height:1.2; }
+  .today-chip{
+    font-size:clamp(14px,1.8vw,16px);
+    background:var(--ring); padding:6px 10px; border-radius:999px;
+    border:1px solid #bfdbfe;
+  }
+  .controls{ display:flex; gap:8px; flex-wrap:wrap; align-items:center }
+
+  button{
+    background:var(--accent); color:#fff; border:none; border-radius:999px;
+    padding:10px 16px; font-size:clamp(14px,2vw,16px); cursor:pointer; box-shadow:var(--shadow)
+  }
+  button.secondary{ background:#e5e7eb; color:#111827 }
+  .seg{ display:inline-flex; background:#e5e7eb; border-radius:999px; padding:4px }
+  .seg button{
+    background:transparent; color:#111827; padding:8px 14px; border-radius:999px; border:none;
+  }
+  .seg button.active{ background:var(--accent); color:#fff }
+  button:active{ transform:translateY(1px) }
+  button:focus-visible{ outline:3px solid var(--ring) }
+
+  /* コンテンツ面は常に中央・余白内に収める */
+  .viewport{
+    display:grid; place-items:center;
+    touch-action: pan-y;
+    /* 高さを制限して一画面に収める（週／月どちらでも効く） */
+    max-height: calc(100dvh - 120px); /* ヘッダー・ヒント分の余白をざっくり確保 */
+    width: 100%;
+  }
+
+  /* ---- 週モード（横7枚） ---- */
+  #weekMode{ width:100% }
+  .track{
+    display:grid;
+    grid-template-columns: repeat(7, clamp(var(--card-min), var(--card-fluid), var(--card-max)));
+    gap: var(--gap);
+    transition: transform .16s ease;
+    will-change: transform;
+    padding: 6px;
+    justify-content: center;  /* 横に余白が出たら中央寄せ */
+  }
+  .card{
+    position:relative;
+    background:var(--card); border-radius:var(--radius); box-shadow:var(--shadow);
+    aspect-ratio: var(--card-ratio);
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    user-select:none; outline-offset:0;
+  }
+  .num{ font-size: clamp(20px, 4.6vw, 42px); font-weight:700; letter-spacing:.04em; }
+  .weekday{
+    position:absolute; bottom:8px; left:0; right:0; text-align:center;
+    font-size: clamp(13px, 1.8vw, 18px); color:var(--muted);
+  }
+  .monthchip{
+    position:absolute; top:8px; right:8px; font-size:12px; color:var(--muted);
+    background:#eef2ff; border-radius:8px; padding:2px 6px;
+  }
+  .badge{
+    position:absolute; top:28px; left:50%; transform:translateX(-50%);
+    padding:6px 12px; border-radius:999px; font-weight:700;
+    font-size: clamp(11px,1.6vw,14px); color:#fff; white-space:nowrap; box-shadow:var(--shadow);
+  }
+  .kyo{ background: var(--accent) }       /* きょう */
+  .ashita{ background: var(--accent-2) }  /* あした */
+  .kinou{ background: var(--accent-3) }   /* きのう */
+  .ototoi{ background:#fb923c }           /* おととい（オレンジ） */
+  .asatte{ background:#06b6d4 }           /* あさって（シアン） */
+  .is-today{ outline: 4px solid #bfdbfe }
+
+  /* 土日は色分け */
+  .card.sun .num, .card.sun .weekday{ color: var(--sun); }
+  .card.sat .num, .card.sat .weekday{ color: var(--sat); }
+
+  /* ---- 月モード（一般的な月間カレンダー） ---- */
+  .monthmode{ width:min(100%, 1100px) }
+  .wkheader{
+    display:grid; grid-template-columns:repeat(7, minmax(0,1fr));
+    gap:8px; margin:0 0 6px 0; width:100%;
+  }
+  .wkheader div{ text-align:center; color:var(--muted); font-weight:700 }
+  .wkheader div:first-child{ color: var(--sun) } /* 日 */
+  .wkheader div:last-child{  color: var(--sat) } /* 土 */
+
+  .monthgrid{
+    width:100%;
+    /* 6行×7列、総高さをvhで制限→必ず一画面に収まる */
+    height: clamp(360px, 66vh, 720px);
+    display:grid;
+    grid-template-columns:repeat(7, minmax(0,1fr));
+    grid-template-rows: repeat(6, 1fr);
+    gap:8px;
+  }
+  .daycell{
+    position:relative; background:var(--card); border-radius:18px; box-shadow:var(--shadow);
+    height: 100%;               /* 行高にフィット（正方形にこだわらない） */
+    display:flex; align-items:center; justify-content:center;
+  }
+  .daycell .dnum{ font-size:clamp(16px,2.2vw,26px); font-weight:700 }
+  .daycell .badge{ top:8px; position:absolute; left:50%; transform:translateX(-50%); padding:4px 8px; font-size:clamp(10px,1.4vw,12px) }
+  .out{ opacity:.38 }         /* 前後月の薄表示 */
+  .todaycell{ outline:4px solid #bfdbfe; outline-offset:0 }
+
+  .daycell.sun .dnum{ color: var(--sun) }
+  .daycell.sat .dnum{ color: var(--sat) }
+
+  .hint{
+    color:var(--muted);
+    font-size: clamp(12px, 1.6vw, 14px);
+    align-self: end; text-align:center;
+    line-height: 1.2;
+  }
+
+  /* ===== 背の低い画面（電子黒板 1366×768 など）で自動コンパクト ===== */
+  @media (max-height: 820px){
+    :root{
+      --gap: 8px;
+      --card-min: 95px;
+      --card-fluid: 9vw;
+      --card-max: 130px;
+    }
+    .badge{ top:24px }
+    .monthgrid{ height: clamp(320px, 62vh, 660px); gap:6px }
+    .wkheader{ gap:6px }
+    .hint{ font-size:12px }
+  }
+
+  @media (prefers-reduced-motion: reduce){
+    .track{ transition: none }
+    button:active{ transform:none }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>曜日カード｜<span class="today-chip" id="todayLabel">今日：—</span></h1>
+    <div class="controls">
+      <div class="seg" role="tablist" aria-label="表示モード切替">
+        <button id="weekBtn" role="tab" aria-selected="true" class="active">週</button>
+        <button id="monthBtn" role="tab" aria-selected="false">月</button>
+      </div>
+      <button id="prevBtn" aria-label="もどす">← もどす</button>
+      <button id="nextBtn" aria-label="すすむ">すすむ →</button>
+      <button class="secondary" id="resetBtn" title="端末の今日へ戻る">今日へ</button>
+    </div>
+  </header>
+
+  <div class="viewport" id="viewport">
+    <!-- 週モード -->
+    <div id="weekMode">
+      <div class="track" id="track"></div>
+    </div>
+
+    <!-- 月モード（日曜はじまり） -->
+    <div id="monthMode" class="monthmode" hidden>
+      <div class="wkheader" aria-hidden="true">
+        <div>日</div><div>月</div><div>火</div><div>水</div><div>木</div><div>金</div><div>土</div>
+      </div>
+      <div class="monthgrid" id="monthGrid"></div>
+    </div>
+  </div>
+
+  <div class="hint">💡 週：左右スワイプ/ドラッグ・←/→キーで1日移動。カードタップでその日を「きょう」。月：←/→で月移動、日付タップで選択。</div>
+</div>
+
+<script>
+(() => {
+  /* ===== 日付ユーティリティ ===== */
+  const d0 = (d)=> new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const addDays = (d,n)=> { const t = d0(d); t.setDate(t.getDate()+n); return t; };
+  const daysInMonth = (y,m)=> new Date(y, m+1, 0).getDate();
+  const addMonthsKeepDate = (d, n) => {
+    const y = d.getFullYear(), m = d.getMonth();
+    const target = new Date(y, m + n, 1);
+    const last = daysInMonth(target.getFullYear(), target.getMonth());
+    target.setDate(Math.min(d.getDate(), last));
+    return target;
+  };
+  const monStart = (d)=> { const t = d0(d); const w = (t.getDay()+6)%7; t.setDate(t.getDate()-w); return t; }; // 週の月曜スタート
+  const sunStartOfMonthGrid = (d)=> { const first = new Date(d.getFullYear(), d.getMonth(), 1); return addDays(first, -first.getDay()); }; // 月表示は日曜はじまり
+  const sameDay = (a,b)=> a.getFullYear()===b.getFullYear() && a.getMonth()===b.getMonth() && a.getDate()===b.getDate();
+  const jp = (d)=> `${d.getFullYear()}年${d.getMonth()+1}月${d.getDate()}日（${'日月火水木金土'[d.getDay()]}）`;
+
+  /* ===== DOM ===== */
+  const track = document.getElementById('track');
+  const monthGrid = document.getElementById('monthGrid');
+  const viewport = document.getElementById('viewport');
+  const todayLabel = document.getElementById('todayLabel');
+  const weekModeEl = document.getElementById('weekMode');
+  const monthModeEl = document.getElementById('monthMode');
+  const weekBtn = document.getElementById('weekBtn');
+  const monthBtn = document.getElementById('monthBtn');
+
+  const WEEKS_MON_START = ['月','火','水','木','金','土','日'];
+
+  /* ===== 状態 ===== */
+  let baseDate = new Date(); // 選択中の「きょう」
+  let mode = 'week';         // 'week' | 'month'
+  let dragging=false, startX=0, dx=0;
+
+  /* ===== 週モードの初期カード生成 ===== */
+  for(let i=0;i<7;i++){
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.innerHTML = `
+      <div class="monthchip"></div>
+      <div class="num">--</div>
+      <div class="weekday">—</div>
+      <div class="badge" hidden></div>
+    `;
+    track.appendChild(card);
+  }
+  const cards = [...document.querySelectorAll('.card')];
+
+  /* ===== 描画 ===== */
+  function renderWeek(){
+    const monday = monStart(baseDate);
+    const today = d0(baseDate);
+    const tmr = addDays(today,1), yst = addDays(today,-1);
+    const a2 = addDays(today,2), b2 = addDays(today,-2);
+
+    cards.forEach((card, i) => {
+      const thisDate = addDays(monday, i);
+      card.dataset.date = thisDate.toISOString();
+
+      card.querySelector('.num').textContent = thisDate.getDate();
+      card.querySelector('.weekday').textContent = WEEKS_MON_START[i];
+
+      // 土日クラス
+      card.classList.toggle('sat', i === 5);
+      card.classList.toggle('sun', i === 6);
+
+      const chip = card.querySelector('.monthchip');
+      const showMonth = (i===0) || (thisDate.getDate()===1);
+      chip.textContent = showMonth ? `${thisDate.getMonth()+1}月` : '';
+      chip.hidden = !showMonth;
+
+      const badge = card.querySelector('.badge');
+      card.classList.toggle('is-today', sameDay(thisDate,today));
+
+      // ラベル優先度：きょう > あした/きのう > あさって/おととい
+      if(sameDay(thisDate,today)){
+        badge.textContent='きょう'; badge.className='badge kyo'; badge.hidden=false;
+      }else if(sameDay(thisDate,tmr)){
+        badge.textContent='あした'; badge.className='badge ashita'; badge.hidden=false;
+      }else if(sameDay(thisDate,yst)){
+        badge.textContent='きのう'; badge.className='badge kinou'; badge.hidden=false;
+      }else if(sameDay(thisDate,a2)){
+        badge.textContent='あさって'; badge.className='badge asatte'; badge.hidden=false;
+      }else if(sameDay(thisDate,b2)){
+        badge.textContent='おととい'; badge.className='badge ototoi'; badge.hidden=false;
+      }else{
+        badge.hidden=true;
+      }
+
+      // クリックでその日を「きょう」に
+      card.onclick = () => { baseDate = thisDate; render(); };
+    });
+  }
+
+  function renderMonth(){
+    const today = d0(baseDate);
+    const start = sunStartOfMonthGrid(baseDate); // 6行×7列で42日分
+    const currentMonth = baseDate.getMonth();
+
+    monthGrid.innerHTML = '';
+    for(let i=0;i<42;i++){
+      const d = addDays(start, i);
+      const cell = document.createElement('div');
+      cell.className = 'daycell' + (d.getMonth()===currentMonth ? '' : ' out');
+
+      // 土日クラス
+      const dow = d.getDay(); // 日=0..土=6
+      if(dow === 0) cell.classList.add('sun');
+      if(dow === 6) cell.classList.add('sat');
+
+      if(sameDay(d, today)) cell.classList.add('todaycell');
+
+      // バッジ判定（おととい〜あさって）
+      const t = d0(baseDate);
+      const map = [
+        {cond: sameDay(d, addDays(t,-2)), cls:'ototoi', label:'おととい'},
+        {cond: sameDay(d, addDays(t,-1)), cls:'kinou',  label:'きのう'},
+        {cond: sameDay(d, t),             cls:'kyo',    label:'きょう'},
+        {cond: sameDay(d, addDays(t,1)),  cls:'ashita', label:'あした'},
+        {cond: sameDay(d, addDays(t,2)),  cls:'asatte', label:'あさって'},
+      ];
+      const hit = map.find(m => m.cond);
+
+      cell.innerHTML = `
+        <div class="dnum">${d.getDate()}</div>
+        ${hit ? `<div class="badge ${hit.cls}">${hit.label}</div>` : ''}
+      `;
+
+      cell.onclick = ()=>{ baseDate = d; render(); };
+      monthGrid.appendChild(cell);
+    }
+  }
+
+  function render(){
+    todayLabel.textContent = `今日：${jp(baseDate)}`;
+    // モード表示切替
+    weekModeEl.hidden = (mode!=='week');
+    monthModeEl.hidden = (mode!=='month');
+    weekBtn.classList.toggle('active', mode==='week');
+    weekBtn.setAttribute('aria-selected', mode==='week');
+    monthBtn.classList.toggle('active', mode==='month');
+    monthBtn.setAttribute('aria-selected', mode==='month');
+
+    if(mode==='week') renderWeek();
+    else renderMonth();
+  }
+
+  /* ===== ナビゲーション ===== */
+  function stepDay(dir){ // 週モードの1日移動（アニメ付き）
+    const one = cards[0].getBoundingClientRect().width;
+    const gap = parseFloat(getComputedStyle(track).gap) || 0;
+    const shift = (one + gap) * dir * -1;
+    track.style.transition = 'transform .16s ease';
+    track.style.transform = `translateX(${shift}px)`;
+    track.addEventListener('transitionend', function onEnd(){
+      track.removeEventListener('transitionend', onEnd);
+      baseDate = addDays(baseDate, dir);
+      track.style.transition = 'none';
+      track.style.transform = 'translateX(0)';
+      requestAnimationFrame(render);
+    }, { once:true });
+  }
+  function stepMonth(dir){ // 月モードの前後月移動
+    baseDate = addMonthsKeepDate(baseDate, dir);
+    render();
+  }
+
+  // スワイプ（週モードのみ）
+  function onDown(e){ if(mode!=='week') return; dragging=true; startX = e.clientX ?? e.touches?.[0]?.clientX ?? 0; dx=0; track.style.transition='none'; }
+  function onMove(e){ if(!dragging || mode!=='week') return; const x = e.clientX ?? e.touches?.[0]?.clientX ?? startX; dx = x - startX; track.style.transform = `translateX(${dx}px)`; }
+  function onUp(){ if(!dragging) return; dragging=false;
+    if(mode!=='week'){ return; }
+    const one = cards[0].getBoundingClientRect().width;
+    const th = Math.max(30, one*0.25);
+    track.style.transition = 'transform .16s ease';
+    if(dx <= -th){ stepDay(+1); } else if(dx >= th){ stepDay(-1); } else { track.style.transform='translateX(0)'; }
+  }
+  viewport.addEventListener('pointerdown', onDown);
+  viewport.addEventListener('pointermove', onMove);
+  viewport.addEventListener('pointerup', onUp);
+  viewport.addEventListener('pointercancel', onUp);
+  viewport.addEventListener('touchstart', e=>onDown(e.touches[0]));
+  viewport.addEventListener('touchmove', e=>onMove(e.touches[0]));
+  viewport.addEventListener('touchend', onUp);
+
+  // ボタン
+  document.getElementById('prevBtn').onclick = ()=> mode==='week' ? stepDay(-1)   : stepMonth(-1);
+  document.getElementById('nextBtn').onclick = ()=> mode==='week' ? stepDay(+1)   : stepMonth(+1);
+  document.getElementById('resetBtn').onclick = ()=>{ baseDate = new Date(); render(); };
+
+  // 週／月 切替
+  document.getElementById('weekBtn').onclick  = ()=>{ mode='week';  render(); };
+  document.getElementById('monthBtn').onclick = ()=>{ mode='month'; render(); };
+
+  // キーボード
+  window.addEventListener('keydown', e=>{
+    if(e.key==='ArrowLeft')  (mode==='week' ? stepDay(-1)   : stepMonth(-1));
+    if(e.key==='ArrowRight') (mode==='week' ? stepDay(+1)   : stepMonth(+1));
+  });
+
+  // 初期描画
+  render();
+})();
+</script>
+</body>
+</html>
